@@ -1,0 +1,1939 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{microtype}
+\usepackage{cite}
+\usepackage{url}
+\usepackage{fancyhdr}
+
+% Allow line breaks at underscores and dots in \texttt
+\renewcommand{\texttt}[1]{%
+  \begingroup\ttfamily\hyphenchar\font=`\-\relax
+  \def\_{\textunderscore\discretionary{}{}{}}%
+  #1\endgroup}
+
+% Global stretch to prevent overfull boxes from long identifiers
+\emergencystretch=3em
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{finding}[theorem]{Finding}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{blue},
+  commentstyle=\color{gray},
+  breaklines=true,
+  frame=single,
+  xleftmargin=1em,
+  escapeinside={(*}{*)},
+}
+
+\title{Yanasse: Finding New Proofs from Deep Vision's Analogies\\[0.5em]
+\large Part~7: Probability Theory $\to$ Information Theory}
+\author{Alexandre Linhares\thanks{alexandre@linhares.ltd. Affiliations: Getulio Vargas Foundation and ARGO LABS}}
+\date{April 2026}
+
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancyhead[L]{\footnotesize\textit{Citation: Linhares, A. ``Yanasse: Finding New Proofs from Deep Vision's Analogies --- Part~7,'' Argolab.org Report for Dissemination, 2026.}}
+\fancyfoot[C]{\thepage}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This is Part~7 of the Yanasse series, applying cross-area tactic
+transfer to the pair \textsc{Probability}~$\to$~\textsc{Information
+Theory}.  Information theory---the mathematical study of entropy,
+divergence, and coding---shares probability's measure-theoretic
+foundation: both areas reason about Radon--Nikodym derivatives,
+product measures, and Bochner integrals.  This makes the pair a
+natural test of whether shared infrastructure amplifies transfer
+success.
+
+The method produces 9~Lean-verified new proofs from 9~successful
+schema transfers out of 10~attempts (\textbf{90\% transfer success
+rate}), the highest rate in the series by a wide margin.  The
+single partial transfer (\texttt{lift}) fails for a structural
+reason---type-API design divergence---rather than mathematical
+incompatibility.  The successes span three categories:
+
+\begin{itemize}
+\item \textbf{Genuine technique transfers} (4~proofs):
+  \texttt{congr with}, \texttt{ext1}, \texttt{congrm}, and
+  \texttt{split\_ifs} transfer proof strategies for integral
+  decomposition, function extensionality, pattern-matching
+  congruence, and piecewise case analysis
+  (Sections~\ref{sec:proof1}, \ref{sec:proof2},
+  \ref{sec:proof4}, and~\ref{sec:proof9}).
+\item \textbf{Horizontal automation transfer} (1~proof):
+  \texttt{measurability} replaces \texttt{fun\_prop} as a
+  measurability closer, demonstrating that both areas share
+  the same tagged lemma database
+  (Section~\ref{sec:proof6}).
+\item \textbf{Structural-pattern transfers} (4~proofs):
+  \texttt{all\_goals}, \texttt{any\_goals}, \texttt{by\_cases},
+  and \texttt{push\_neg} transfer proof-architecture combinators
+  and case-analysis patterns
+  (Sections~\ref{sec:proof3}, \ref{sec:proof5},
+  \ref{sec:proof7}, \ref{sec:proof10}).
+\end{itemize}
+
+Two central findings emerge.  First, \texttt{congrm} (pattern-matching
+congruence for integral decomposition) succeeds for the
+\emph{first time} after failing in all six prior target areas---its
+success requires the shared integral-over-product-measure structure
+that only Information Theory provides
+(Section~\ref{sec:proof9}).  Second, the KL divergence chain rule
+theorem \texttt{integral\_llr\_compProd\_eq\_add} serves as a
+\emph{convergence point}: five different schemas independently
+discover it as their optimal target, each offering a distinct proof
+articulation of the same mathematical step
+(Section~\ref{sec:convergence}).
+\end{abstract}
+
+\newpage
+\tableofcontents
+\newpage
+
+%======================================================================
+\section{Introduction}\label{sec:intro}
+%======================================================================
+
+Parts~1 through~6 of this series~\cite{yanasse_part1, yanasse_part2,
+yanasse_part3, yanasse_part4, yanasse_part5, yanasse_part6}
+demonstrated cross-area tactic transfer at rates of 40\%, 40\%,
+20\%, 40\%, 40\%, and 50\% on Probability $\to$ Representation
+Theory, Set Theory, Condensed Mathematics, Field Theory, Dynamics,
+and Model Theory, respectively.  The cumulative evidence established
+that domain-independent relational analogy can discover compilable
+proofs even between mathematically distant areas (Probability $\to$
+Model Theory shares no measure-theoretic infrastructure).
+
+This paper tests the opposite extreme: what happens when source
+and target share \emph{maximal} infrastructure?  Probability and
+Information Theory are built on the same measure-theoretic
+substrate---$\sigma$-algebras, Radon--Nikodym derivatives, product
+measures, Bochner and Lebesgue integrals, Markov
+kernels~\cite{cover_thomas_2006, csiszar_koerner_2011}.  The
+KL divergence $D_{\mathrm{KL}}(\mu \| \nu)$ is defined via the
+same \texttt{rnDeriv} and \texttt{integral} primitives used
+throughout Probability's kernel and martingale theories.  If
+structural proximity matters for transfer, this pair should
+achieve the highest success rate in the series.
+
+\subsection{Overview of the Deep Vision framework}
+
+The Deep Vision framework~\cite{linhares_deep_vision,
+linhares2024deepvision}, growing out of the Fluid Analogies Research
+Group tradition~\cite{hofstadter_fluid_1995, hofstadter_go_1999,
+hofstadter_surfaces_2013}, represents any structured domain as a
+\emph{relational network}: entities connected by typed, directed
+relations.  An analogy optimization finds the entity permutation that
+maximizes relational consistency between two networks.  The matching
+code (\texttt{deep\_vision\_lib.py}) is entirely domain-independent:
+it receives two relational structures and returns a similarity score
+and entity correspondence, without knowing which domain it is
+processing.
+
+\paragraph{Chess analogies.}  In chess~\cite{linhares_active_2005,
+linhares_understanding_2007, linhares_questioning_2010,
+linhares_entanglement_2012, linhares_what_2013,
+linhares_emergence_2014}, entities are pieces and relations are attack,
+defense, blocking, confinement, and pinning.  Two pieces in entirely
+different positions can play ``the same role'' if their relational
+profiles match.
+
+\paragraph{From chess to proofs.}  The same matching engine, with only
+the relation extractor swapped, handles Lean~4 proof states: entities
+become hypotheses, goals, and types; relations become rewrite,
+fit/apply, head-match, structure, equality, reflexive, witness,
+bidirectional, kernel/simp, decidable, and lemma-needed (14 relation
+types).  The proof-state matcher has previously been
+used to discover a formal proof of Wolstenholme's
+theorem~\cite{linhares_wolstenholme_2026} in Lean~4
+(see also~\cite{linhares_sketch_2026}).
+
+\subsection{Results preview}
+
+Applying the method to Probability $\to$ Information Theory produces:
+
+\begin{itemize}
+\item 9 Lean-verified new proofs from 9 successful schema transfers
+  out of 10 attempts (\textbf{90\% transfer success rate})---the
+  highest in the series.
+\item A \emph{convergence-point phenomenon}: 5 of 10 schemas
+  independently select the same target theorem
+  (\texttt{integral\_llr\_compProd\_eq\_add}), each producing a
+  different proof articulation
+  (Section~\ref{sec:convergence}).
+\item The \emph{first successful transfer of \texttt{congrm}}
+  (pattern-matching congruence) after failures in all six prior
+  pairs (Section~\ref{sec:proof9}).
+\item A diagnostic \emph{type-API mismatch} explaining why
+  \texttt{lift} is the only schema that fails to transfer
+  (Section~\ref{sec:lift_failure}).
+\end{itemize}
+
+%======================================================================
+\section{Methodology}\label{sec:method}
+%======================================================================
+
+The methodology is identical to Parts~1--6~\cite{yanasse_part1,
+yanasse_part2, yanasse_part3, yanasse_part4, yanasse_part5,
+yanasse_part6}.  We summarize the pipeline and note the parameters
+specific to this pair.
+
+\subsection{Pipeline summary}
+
+\begin{enumerate}
+\item \textbf{Schema extraction.}  Parse the Mathlib proof-state
+  corpus (217{,}133 entries).  Each tactic invocation becomes a schema
+  tuple $(\textit{head}, \textit{arity}, \textit{has\_with},
+  \textit{uses\_lemma})$.
+
+\item \textbf{$z$-score ranking.}  For each (area, schema) pair,
+  compute the $z$-score of the schema's frequency across 27 areas.
+  A schema with $z \geq +2$ in the source and $z \leq -1$ (or absent)
+  in the target is a transfer candidate.
+
+\item \textbf{GPU-accelerated analogy matching.}  Sample up to 8
+  source proofs per schema, match each against all target proof states
+  using the \texttt{BatchMatcher} on MPS.
+  Retain the top-5 target analogues by normalized score.
+
+\item \textbf{Semantic adaptation.}  A fresh AI reasoning session
+  (Claude Opus, 50-minute budget) adapts the source tactic's
+  \emph{mathematical strategy}---not its syntax---to the target
+  theorem.
+
+\item \textbf{Lean verification.}  The adapted proof is compiled
+  with \texttt{lake env lean}.  Exit code~0 with no \texttt{sorry}
+  constitutes verification.
+\end{enumerate}
+
+\subsection{Pair-specific parameters}
+
+\begin{itemize}
+\item \textbf{Source:} \texttt{Mathlib.Probability} (6{,}183 tactic
+  invocations, the 6th-largest Mathlib area).
+\item \textbf{Target:} \texttt{Mathlib.InformationTheory}
+  (${\sim}$240 proof states), dominated by
+  \texttt{KullbackLeibler/ChainRule.lean} (${\sim}$80 entries),
+  \texttt{KullbackLeibler/Basic.lean} (${\sim}$60),
+  \texttt{Coding/KraftMcMillan.lean} (${\sim}$50), and
+  \texttt{Coding/UniquelyDecodable.lean} (${\sim}$30).
+\item \textbf{Matching cost:} $8 \times 240 = 1{,}920$
+  individual analogy computations per schema, completing in
+  approximately 5--15~minutes on MPS.
+\item \textbf{Top-10 transfer candidates} (by gap score):
+  \texttt{congr with}, \texttt{ext1}, \texttt{all\_goals},
+  \texttt{lift}, \texttt{any\_goals}, \texttt{measurability},
+  \texttt{by\_cases}, \texttt{congrm}, \texttt{split\_ifs},
+  \texttt{push}.
+\end{itemize}
+
+%======================================================================
+\section{The Target: Information Theory and Its Subdomains}%
+\label{sec:target}
+%======================================================================
+
+\texttt{Mathlib.InformationTheory} formalizes core information-theoretic
+concepts in Lean~4.  Unlike the previous five non-Dynamics targets in
+this series, Information Theory shares \emph{substantial} infrastructure
+with Probability: both areas import and use \texttt{MeasureTheory},
+\texttt{Probability.Kernel}, Radon--Nikodym derivatives, and product
+measures.
+
+\paragraph{KL divergence and chain rules.}
+The largest cluster (${\sim}$140 entries) formalizes the
+Kullback--Leibler divergence: $D_{\mathrm{KL}}(\mu \| \nu) =
+\int \log \frac{d\mu}{d\nu}\, d\mu$ when $\mu \ll \nu$, and
+$+\infty$ otherwise.  The chain rule for product measures,
+\texttt{klDiv\_compProd\_eq\_add}, decomposes the divergence of
+composition-product measures into marginal and conditional
+components~\cite{cover_thomas_2006}:
+\[
+D_{\mathrm{KL}}(\mu \otimes \kappa \| \nu \otimes \eta)
+= D_{\mathrm{KL}}(\mu \| \nu)
++ D_{\mathrm{KL}}(\mu \otimes \kappa \| \mu \otimes \eta).
+\]
+The inner integral identity
+\texttt{integral\_llr\_compProd\_eq\_add} is the mathematical
+core, proved via a calc chain involving
+\texttt{integral\_rnDeriv\_mul\_log},
+\texttt{rnDeriv\_compProd\_mul\_log\_eq\_mul\_add}, and
+\texttt{integral\_rnDeriv\_smul}.
+
+\paragraph{Coding theory.}
+A smaller cluster (${\sim}$80 entries) formalizes the
+Kraft--McMillan inequality~\cite{cover_thomas_2006} and unique
+decodability.  These proofs are combinatorial (lists, finite
+alphabets, concatenation functions) rather than
+measure-theoretic, providing a contrasting proof architecture
+within the same target area.
+
+\paragraph{Proof architecture.}
+Information Theory proofs split into two distinct styles:
+\begin{enumerate}
+\item \textbf{Measure-theoretic} (KullbackLeibler/): calc chains
+  of integral rewrites, with \texttt{fun\_prop} closing
+  measurability side-goals.  Structurally similar to Probability.
+\item \textbf{Combinatorial} (Coding/): induction on lists,
+  \texttt{funext} on finite types, \texttt{simp} for membership.
+  Structurally distinct from Probability.
+\end{enumerate}
+
+This duality means schemas can potentially transfer to
+\emph{either} proof style, depending on which target theorem
+the QAP matcher selects.
+
+%======================================================================
+\section{Results: Probability $\to$ Information Theory}%
+\label{sec:results}
+%======================================================================
+
+\begin{table}[ht]
+\centering\small
+\caption{Transfer results for Probability $\to$ Information Theory.}
+\label{tab:results}
+\begin{tabular}{@{}clcccp{4.5cm}@{}}
+\toprule
+Item & Schema head & \texttt{with} & Ar.\ & Result & Adaptation \\
+\midrule
+60 & \texttt{congr with} & \checkmark & 0
+  & \textbf{New proof} & Genuine: pointwise integral
+    reduction on chain rule \\
+61 & \texttt{ext1} & & 1
+  & \textbf{New proof} & Genuine: function extensionality
+    for integrand equality \\
+62 & \texttt{all\_goals} & & 1
+  & \textbf{New proof} & Partial: side-goal dispatch
+    on \texttt{klDiv\_eq\_lintegral\_klFun} \\
+63 & \texttt{lift} & \checkmark & 5
+  & Partial & Type-API mismatch
+    (Section~\ref{sec:lift_failure}) \\
+64 & \texttt{any\_goals} & & 1
+  & \textbf{New proof} & Structural: batch side-condition
+    sweeper on \texttt{concatFn\_injective} \\
+65 & \texttt{measurability} & & 0
+  & \textbf{New proof} & Horizontal: replaces
+    \texttt{fun\_prop} in chain rule \\
+66 & \texttt{by\_cases} & & 4
+  & \textbf{New proof} & Structural: vacuity guard
+    on \texttt{concatFn\_injective} \\
+67 & \texttt{congrm} & & 5
+  & \textbf{New proof} & Genuine: two-level pattern-matching
+    congruence on chain rule \\
+68 & \texttt{split\_ifs} & \checkmark & 0
+  & \textbf{New proof} & Genuine: 8-way case decomposition
+    of piecewise \texttt{klDiv} \\
+69 & \texttt{push} & & 3
+  & \textbf{New proof} & Structural: \texttt{push\_neg}
+    on \texttt{epsilon\_not\_mem} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent Nine transfer attempts succeeded and one produced a
+partial result, giving a \textbf{90\% success rate}---nearly
+double the series average of 38\% (Parts~1--6).  The qualitative
+depth varies: four are genuine technique transfers that change
+the proof's mathematical articulation, one is a horizontal
+automation substitution, and four are structural-pattern transfers
+with limited novelty.
+
+%----------------------------------------------------------------------
+\subsection{The convergence-point phenomenon}%
+\label{sec:convergence}
+%----------------------------------------------------------------------
+
+\begin{table}[ht]
+\centering\small
+\caption{QAP scores and target theorems for each schema.  Five
+  schemas converge on the same target theorem
+  (\texttt{integral\_llr\_compProd\_eq\_add}).}
+\label{tab:qap_scores}
+\begin{tabular}{@{}clcll@{}}
+\toprule
+Item & Schema head & QAP & Target theorem & Target file \\
+\midrule
+60 & \texttt{congr with} & 10.65
+  & \textbf{\texttt{integral\_llr\_compProd\_eq\_add}}
+  & ChainRule.lean \\
+61 & \texttt{ext1} & 9.34
+  & \textbf{\texttt{integral\_llr\_compProd\_eq\_add}}
+  & ChainRule.lean \\
+62 & \texttt{all\_goals} & 8.92
+  & \texttt{klDiv\_eq\_lintegral\_klFun}
+  & Basic.lean \\
+63 & \texttt{lift} & 7.37
+  & \texttt{integrable\_llr\_compProd\_iff}
+  & ChainRule.lean \\
+64 & \texttt{any\_goals} & 125.0
+  & \texttt{concatFn\_injective\_of\_uD}
+  & KraftMcMillan.lean \\
+65 & \texttt{measurability} & 15.44
+  & \textbf{\texttt{integral\_llr\_compProd\_eq\_add}}
+  & ChainRule.lean \\
+66 & \texttt{by\_cases} & 118.75
+  & \texttt{concatFn\_injective\_of\_uD}
+  & KraftMcMillan.lean \\
+67 & \texttt{congrm} & 8.71
+  & \textbf{\texttt{integral\_llr\_compProd\_eq\_add}}
+  & ChainRule.lean \\
+68 & \texttt{split\_ifs} & 9.74
+  & \textbf{\texttt{integral\_llr\_compProd\_eq\_add}}
+  & ChainRule.lean \\
+69 & \texttt{push} & 7.27
+  & \texttt{epsilon\_not\_mem}
+  & UniquelyDecodable.lean \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent Five of ten schemas (items~60, 61, 65, 67, 68)
+independently select \texttt{integral\_llr\_compProd\_eq\_add}
+as their optimal QAP target.  This contrasts sharply with the
+\emph{degenerate-attractor} phenomenon in Part~6 (Model Theory),
+where six schemas converged on a trivial 3-entity target.  Here,
+the convergence point is a \emph{substantive} theorem---the
+integral chain rule for the log-likelihood ratio---with a rich
+proof state (${\sim}$30 entities, 8 active relation types).
+
+Each schema offers a \emph{different articulation} of the
+same mathematical step (the final calc block that reduces the
+product-measure integral to marginal + conditional components):
+
+\medskip
+\begin{center}\small
+\begin{tabular}{@{}lp{7cm}@{}}
+\toprule
+Schema & What it does at the critical step \\
+\midrule
+\texttt{congr with a} &
+  Decomposes one congruence layer and names the bound variable \\
+\texttt{ext1 a} &
+  Proves function equality via \texttt{funext}, producing a named
+  intermediate lemma \texttt{h\_eq} \\
+\texttt{measurability} &
+  Closes the same measurability side-goals that \texttt{fun\_prop}
+  closes in the original proof \\
+\texttt{congrm \(\int\) a, ?\_\,$\partial$\_} &
+  Pattern-matches both sides as integrals over the same measure,
+  specifying which subexpressions match and which need proof \\
+\texttt{split\_ifs} &
+  Targets the \emph{outer} piecewise-defined \texttt{klDiv}
+  theorem, decomposing into 8~cases \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{finding}[Convergence point]\label{find:convergence}
+When source and target share deep mathematical infrastructure, the
+QAP matcher routes multiple schemas to the same structurally rich
+target theorem.  This convergence is a \emph{positive} signal:
+unlike the degenerate attractor (Part~6), it reflects genuine
+structural affinity between the source area's tactic patterns and
+the target theorem's proof state.
+\end{finding}
+
+%----------------------------------------------------------------------
+\subsection{New proof~P1: \texttt{congr with} on the chain rule
+  (genuine technique)}%
+\label{sec:proof1}
+%----------------------------------------------------------------------
+
+\paragraph{Theorem.}
+The integral chain rule for the log-likelihood ratio of product
+measures:
+\[
+\int \mathrm{llr}(\mu \otimes \kappa, \nu \otimes \eta)\,
+d(\mu \otimes \kappa)
+= \int \mathrm{llr}(\mu, \nu)\, d\mu
++ \int \mathrm{llr}(\mu \otimes \kappa, \mu \otimes \eta)\,
+d(\mu \otimes \kappa).
+\]
+
+\paragraph{Source pattern.}
+In \texttt{covariance\_add\_left}
+(\texttt{Probability/Moments/Covariance.lean}), \texttt{congr with x}
+reduces an integral equality $\int f\, d\mu = \int g\, d\mu$ to the
+pointwise equality $f(x) = g(x)$ by introducing the bound variable.
+
+\paragraph{Transferred proof (final calc step).}
+\begin{lstlisting}
+congr 1
+rw [Measure.integral_compProd h_int1]
+congr with a   -- transferred: pointwise reduction
+simp [llr]     -- unfold llr + probability normalization
+\end{lstlisting}
+
+The \texttt{congr 1} splits the addition (second summand closes by
+definitional equality since \texttt{llr} unfolds to
+\texttt{log} $\circ$ \texttt{toReal} $\circ$ \texttt{rnDeriv}).
+After \texttt{rw [Measure.integral\_compProd]}, both sides are
+integrals over the marginal measure~$\mu$.  The transferred
+\texttt{congr with a} introduces the integration variable and
+reduces to pointwise equality, which \texttt{simp [llr]} closes
+by unfolding the log-likelihood ratio and using the fact that
+$\kappa(a)$ is a probability measure with total mass~1.
+
+\paragraph{Novelty.}  Moderate.  The existing proof uses bare
+\texttt{congr} (without \texttt{with}), which delegates variable
+introduction to the congruence engine.  The transferred version
+makes the pointwise-reduction step explicit, producing a more
+self-documenting proof.
+
+%----------------------------------------------------------------------
+\subsection{New proof~P2: \texttt{ext1} on the chain rule
+  (genuine technique)}%
+\label{sec:proof2}
+%----------------------------------------------------------------------
+
+\paragraph{Source pattern.}
+In \texttt{measurableSpace\_min}
+(\texttt{Probability/Process/Stopping.lean}),
+\texttt{ext1 $\omega$} reduces $\sigma$-algebra set equalities
+pointwise for stopping-time constructions.
+
+\paragraph{Transferred proof.}
+\begin{lstlisting}
+congr 1
+rw [Measure.integral_compProd h_int1]
+have h_eq : (fun a => (*$\int$*) y,
+    log (((*$\partial$*)mu/(*$\partial$*)nu) a).toReal
+    (*$\partial$*)(kappa a))
+  = fun a => llr mu nu a := by
+  ext1 a    -- transferred: pointwise reduction
+  simp [llr]
+rw [h_eq]
+\end{lstlisting}
+
+Unlike item~60's single-step \texttt{congr with a}, this version
+produces a \emph{named intermediate lemma} \texttt{h\_eq} proving
+that the two integrands are equal as functions, then rewrites with
+it.  The \texttt{ext1} tactic applies \texttt{funext}, making the
+mathematical step (``the integrands agree pointwise'') a first-class
+proof object rather than hiding it inside the congruence engine.
+
+\paragraph{Novelty.}  Low-to-moderate.  Both items~60 and~61
+achieve the same mathematical step; item~61's version is more
+verbose but more transparent.
+
+%----------------------------------------------------------------------
+\subsection{New proof~P3: \texttt{all\_goals} on
+  \texttt{klDiv\_eq\_lintegral\_klFun} (side-goal dispatch)}%
+\label{sec:proof3}
+%----------------------------------------------------------------------
+
+\paragraph{Source pattern.}
+In \texttt{indepSets\_piiUnionInter\_of\_disjoint}
+(\texttt{Probability/Independence/Kernel/Indep.lean}), after
+\texttt{split\_ifs}, three goals share the same
+\texttt{Set.univ}-simplification lemmas.
+\texttt{all\_goals simp only [measure\_univ, \ldots]} closes
+all three uniformly.
+
+\paragraph{Transferred proof.}
+The transfer targets
+\texttt{klDiv\_eq\_lintegral\_klFun}
+(\texttt{KullbackLeibler/Basic.lean}), where lemma applications
+create paired measurability and nonnegativity side-goals:
+
+\begin{lstlisting}
+refine lintegral_ofReal_ne_top_iff_integrable ?_ ?_
+all_goals assumption
+\end{lstlisting}
+
+\noindent and:
+
+\begin{lstlisting}
+refine ofReal_integral_eq_lintegral_ofReal ?_ ?_
+all_goals first
+  | exact (integrable_klFun_rnDeriv_iff h).mpr h_int
+  | exact hnn
+\end{lstlisting}
+
+\paragraph{Novelty.}  Low.  The existing proof handles these
+obligations with \texttt{rotate\_left} + individual \texttt{exact}
+statements.  The \texttt{all\_goals} variant is a notational
+alternative, not a new proof strategy.
+
+%----------------------------------------------------------------------
+\subsection{New proof~P4: \texttt{split\_ifs} on
+  \texttt{klDiv\_compProd\_eq\_add} (genuine technique)}%
+\label{sec:proof4}
+%----------------------------------------------------------------------
+
+\paragraph{Theorem.}
+The outer KL divergence chain rule:
+$D_{\mathrm{KL}}(\mu \otimes \kappa \| \nu \otimes \eta)
+= D_{\mathrm{KL}}(\mu \| \nu)
++ D_{\mathrm{KL}}(\mu \otimes \kappa \| \mu \otimes \eta)$.
+
+\paragraph{Source pattern.}
+In \texttt{paretoPDFReal\_nonneg}
+(\texttt{Probability/Distributions/Pareto.lean}),
+\texttt{split\_ifs with h} decomposes the piecewise PDF definition
+into support and non-support branches.
+
+\paragraph{Semantic adaptation.}
+\texttt{klDiv} is defined piecewise:
+\begin{lstlisting}
+klDiv mu nu = if mu (*$\ll$*) nu (*$\land$*) Integrable (llr mu nu) mu
+  then ofReal((*$\int$*) ...) else (*$\top$*)
+\end{lstlisting}
+
+After \texttt{rw [klDiv\_def, klDiv\_def, klDiv\_def]} exposes
+all three \texttt{if-then-else} structures,
+\texttt{split\_ifs with h1 h2 h3 h4 h5 h6 h7} decomposes
+into $2^3 = 8$ cases:
+
+\medskip
+{\small
+\begin{center}
+\begin{tabular}{@{}ccccl@{}}
+\toprule
+Case & Compound & Marginal & Conditional & Resolution \\
+\midrule
+1 & \checkmark & \checkmark & \checkmark &
+  Substantive: integral chain rule + \texttt{linarith} \\
+2 & \checkmark & \checkmark & $\times$ &
+  Contradictory: compound $\Rightarrow$ conditional \\
+3--4 & \checkmark & $\times$ & $*$ &
+  Contradictory: compound $\Rightarrow$ marginal \\
+5 & $\times$ & \checkmark & \checkmark &
+  Contradictory: marginal + conditional $\Rightarrow$ compound \\
+6--8 & $\times$ & $*$ & $*$ &
+  $\mathbb{R}_{\geq 0}^{\infty}$ infinity arithmetic (\texttt{simp}) \\
+\bottomrule
+\end{tabular}
+\end{center}
+}
+
+\paragraph{Novelty.}  High.  \texttt{split\_ifs} is completely
+absent from Mathlib.InformationTheory (0~uses across 240~proof
+states).  The existing Mathlib proof handles the piecewise
+structure via named convenience lemmas (\texttt{klDiv\_of\_not\_ac},
+\texttt{klDiv\_of\_ac\_of\_integrable}) and \texttt{by\_cases}.
+The \texttt{split\_ifs} approach is more mechanical but makes the
+complete 8-way case structure explicit, revealing the logical
+dependencies between the compound, marginal, and conditional
+absolute-continuity conditions.
+
+The analogy between source and target is precise: both
+domains define key quantities piecewise (PDFs conditioned on
+support membership; divergences conditioned on absolute continuity
+and integrability), and \texttt{split\_ifs} abstracts over the
+specific branch conditions to decompose the proof mechanically.
+
+%----------------------------------------------------------------------
+\subsection{New proof~P5: \texttt{any\_goals} on
+  \texttt{concatFn\_injective} (batch sweeper)}%
+\label{sec:proof5}
+%----------------------------------------------------------------------
+
+\paragraph{Source pattern.}
+In \texttt{pi\_indepFun\_pi\_of\_prod\_bcf}
+(\texttt{Probability/Independence/BoundedContinuousFunction.lean}),
+\texttt{any\_goals fun\_prop} batch-closes 6~measurability
+side-goals after a lemma application.
+
+\paragraph{Semantic adaptation.}
+\texttt{any\_goals fun\_prop} $\to$ \texttt{any\_goals simp}.
+The inner tactic changes because Information Theory's routine
+side conditions are list-membership goals (closable by
+\texttt{simp}), not measurability goals (closable by
+\texttt{fun\_prop}).  The combinator structure is identical.
+
+\begin{lstlisting}
+apply h
+any_goals simp   -- closes both membership goals
+exact hflat      -- closes flatten-equality
+\end{lstlisting}
+
+\paragraph{Novelty.}  Low.  The original proof uses inline
+\texttt{(by simp)} in term mode.  The \texttt{any\_goals}
+version requires refactoring to tactic mode for equivalent effect.
+
+%----------------------------------------------------------------------
+\subsection{New proof~P6: \texttt{measurability} replaces
+  \texttt{fun\_prop} (horizontal automation)}%
+\label{sec:proof6}
+%----------------------------------------------------------------------
+
+\paragraph{Source pattern.}
+In \texttt{Kernel/Proper.lean}
+(\texttt{Mathlib.Probability}), \texttt{measurability} closes
+measurability side-goals after measure-theoretic rewrite chains.
+
+\paragraph{Transfer.}
+\texttt{measurability} replaces \texttt{fun\_prop} at two sites
+in the chain rule proof
+(\texttt{integral\_llr\_compProd\_eq\_add}) and one site in
+\texttt{klDiv\_compProd\_left}:
+
+\begin{lstlisting}
+-- Site 1: integrable_norm_iff needs AEStronglyMeasurable
+integrable_norm_iff (by measurability)
+-- Site 2: StronglyMeasurable for comp_Prod_iff
+StronglyMeasurable.aestronglyMeasurable (by measurability)
+-- Site 3: Measurable for lintegral_compProd
+Measure.lintegral_compProd (by measurability)
+\end{lstlisting}
+
+All 12 targeted goals (8 unit tests + 2~full reproofs +
+2~additional tests from Basic.lean) close under \texttt{measurability}.
+
+\paragraph{Novelty.}  Low.  \texttt{fun\_prop} subsumes
+\texttt{measurability} for all practical purposes.  The absence
+of \texttt{measurability} in InformationTheory reflects a
+\emph{generational} divergence: Probability was formalized during
+2022--2024 when \texttt{measurability} was the standard closer;
+InformationTheory was formalized during 2024--2026 when
+\texttt{fun\_prop} had become the recommended approach.
+
+\begin{finding}[Successor-tactic absence]\label{find:successor}
+When a schema's target-area absence is explained by a known
+successor tactic (\texttt{measurability} $\to$ \texttt{fun\_prop}),
+the transfer succeeds mechanically but adds no conceptual value.
+A curated table of tactic succession relationships could filter
+this class of transfers.
+\end{finding}
+
+%----------------------------------------------------------------------
+\subsection{New proof~P7: \texttt{by\_cases} on
+  \texttt{concatFn\_injective} (vacuity guard)}%
+\label{sec:proof7}
+%----------------------------------------------------------------------
+
+\paragraph{Source pattern.}
+In \texttt{MemLp.uniformIntegrable\_of\_identDistrib\_aux}
+(\texttt{Probability/IdentDistrib.lean}),
+\texttt{by\_cases h$\iota$ : Nonempty $\iota$} guards against
+vacuity of the index type.
+
+\paragraph{Semantic adaptation.}
+\texttt{by\_cases hr : r = 0} guards against zero-length tuples
+making the domain \texttt{Fin 0 $\to$ S} trivially a singleton.
+The two branches are qualitatively different:
+
+\begin{lstlisting}
+by_cases hr : r = 0
+-- r = 0: Fin 0 -> S is subsingleton
+  subst hr; intro _ _ _; funext i; exact i.elim0
+-- r > 0: unique decodability
+  intro w1 w2 hflat; funext i
+  have := List.ofFn_injective (h _ _ ...)
+  exact Subtype.ext (congrArg (fun f => f i) this)
+\end{lstlisting}
+
+\paragraph{Novelty.}  Moderate.  The case split is structurally
+genuine (the two branches use different proof strategies) but
+\emph{optional}---the original proof handles \texttt{r = 0}
+implicitly because \texttt{funext i} on \texttt{Fin 0} produces
+no goals.
+
+%----------------------------------------------------------------------
+\subsection{The \texttt{lift} failure: type-API design divergence}%
+\label{sec:lift_failure}
+%----------------------------------------------------------------------
+
+Item~63 (\texttt{lift}, schema~257) is the only transfer that
+does not fully succeed.  It produces two compilable helper lemmas
+but cannot reprove the target theorem
+\texttt{integrable\_llr\_compProd\_iff}.
+
+The failure is diagnostic.  In Probability, stopping times
+live in extended types (\texttt{WithTop $\iota$}, $\mathbb{R}_{\geq 0}^{\infty}$)
+because they can genuinely be infinite; \texttt{lift} converts from
+the extended type to the base type after establishing finiteness.
+In Information Theory, the key quantities are defined to land in
+$\mathbb{R}$ from the start (via \texttt{llr}, \texttt{toReal}),
+so the intermediate $\mathbb{R}_{\geq 0}$ type that \texttt{lift}
+produces is architecturally unnecessary.
+
+\begin{finding}[Type-API mismatch diagnostic]\label{find:type_api}
+Schemas tightly coupled to type-system idioms (\texttt{lift},
+\texttt{norm\_cast}, \texttt{push\_cast}) can produce high gap
+scores that reflect \emph{API design divergence} rather than
+transferable mathematical technique.  The 0~occurrences of
+\texttt{lift} in \texttt{Mathlib.InformationTheory} is not an
+oversight---it reflects that the API was designed to avoid the
+$\mathbb{R}_{\geq 0}$ intermediate step entirely.
+\end{finding}
+
+%----------------------------------------------------------------------
+\subsection{New proof~P8: \texttt{congrm} --- first success
+  after six failures (genuine technique)}%
+\label{sec:proof9}
+%----------------------------------------------------------------------
+
+\paragraph{Cross-pair significance.}
+Schema~312 (\texttt{congrm}) failed in all six prior target areas:
+
+\medskip
+{\small
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Pair & Target area & Failure cause \\
+\midrule
+1 & RepresentationTheory & Morphism compositions, not integral bodies \\
+2 & SetTheory & Ordinal arithmetic, no integral structure \\
+3 & Condensed & Category-theoretic limits, no measure integrals \\
+4 & FieldTheory & Algebraic extensions, no binder-heavy integrals \\
+5 & Dynamics & Measure-preserving maps, insufficient nesting depth \\
+6 & ModelTheory & Directed colimits, no integral structure \\
+\bottomrule
+\end{tabular}
+\end{center}
+}
+
+\noindent Information Theory is the \emph{first} target area where
+\texttt{congrm} succeeds, because it shares Probability's
+integral-over-product-measure structure---the expression shapes
+that make \texttt{congrm} useful (deeply nested integrals with
+shared outer structure and differing inner bodies) exist in both
+areas.
+
+\paragraph{Source pattern.}
+In \texttt{lmarginalPartialTraj\_succ}
+(\texttt{Probability/Kernel/IonescuTulcea/PartialTraj.lean}),
+\texttt{congrm $\int^-$ x, f (fun i $\mapsto$ ?\_) $\partial$\_}
+drills into a Lebesgue integral by matching its common outer
+structure (integral sign, function application, measure) and
+creating a new goal for the differing inner lambda body.
+
+\paragraph{Two-level transfer.}
+
+\begin{lstlisting}
+congrm ?_ + _                          -- Level 1: split addition
+rw [Measure.integral_compProd h_int1]  -- marginalize
+congrm (*$\int$*) a, ?_ (*$\partial$*)_                     -- Level 2: drill into integral
+simp [llr]                             -- pointwise closure
+\end{lstlisting}
+
+Level~1: \texttt{congrm ?\_\,+\,\_} pattern-matches both sides
+against \texttt{?\_\,+\,\_}.  The second summands match by
+definitional equality, so the wildcard auto-closes.  The hole
+creates a goal for the first summand only.
+
+Level~2: After \texttt{rw [Measure.integral\_compProd h\_int1]}
+converts the product-measure integral to a marginal, both sides
+are integrals over~$\mu$.  Now
+\texttt{congrm $\int$ a, ?\_\,$\partial$\_}---the direct analog of
+the source's
+\texttt{congrm $\int^-$ x, f (fun i $\mapsto$ ?\_) $\partial$\_}---matches
+both sides as integrals over the same measure, introduces the
+bound variable \texttt{a}, and creates a pointwise goal.
+
+\paragraph{Novelty.}  High (relative to this pair and the
+series).  \texttt{congrm} is strictly more expressive than both
+\texttt{congr with} (item~60) and bare \texttt{congr} (existing
+proof): it simultaneously verifies that the two sides are integrals
+over the same measure, introduces the bound variable, creates a
+goal for the integrand, and specifies which subexpressions match
+versus which need proof.  This is the first proof in the series
+where the transferred schema is strictly more powerful than any
+tactic already used at the same proof step.
+
+\begin{finding}[\texttt{congrm} requires shared integral structure]%
+\label{find:congrm}
+Pattern-matching congruence (\texttt{congrm}) requires deeply
+nested expressions with shared outer structure and differing inner
+bodies.  In Lean~4 Mathlib, this means integrals (Bochner or
+Lebesgue) over product measures with explicit bound variables.
+Only areas that share probability's measure-theoretic foundation
+provide such expressions, explaining why \texttt{congrm} failed
+in all six non-measure-theoretic targets and succeeded only in
+Information Theory.
+\end{finding}
+
+%----------------------------------------------------------------------
+\subsection{New proof~P9: \texttt{push\_neg} on
+  \texttt{epsilon\_not\_mem} (structural)}%
+\label{sec:proof10}
+%----------------------------------------------------------------------
+
+\paragraph{Theorem.}
+If a code~$S$ is uniquely decodable, then the empty string
+$\varepsilon \notin S$.
+
+\paragraph{Source pattern.}
+In stopping-time proofs (\texttt{Probability/Process/Stopping.lean}),
+\texttt{push \_ $\in$ \_} unfolds set-membership predicates
+through unions and preimages into bare logical propositions.
+
+\paragraph{Semantic adaptation.}
+\texttt{push \_ $\in$ \_} $\to$ \texttt{push\_neg}.  After
+assuming $\varepsilon \in S$ and aiming for $\lnot$\texttt{UniquelyDecodable}~$S$,
+\texttt{unfold UniquelyDecodable} produces a negated universal:
+$\lnot(\forall L_1\, L_2,\, (\forall w \in L_1,\, w \in S) \to
+\cdots \to L_1 = L_2)$.  Then \texttt{push\_neg} transforms
+this into an existential with conjunctions:
+$\exists L_1\, L_2,\, (\forall w \in L_1,\, w \in S) \land \cdots
+\land L_1 \neq L_2$.
+
+\begin{lstlisting}
+suffices hc : [] (*$\in$*) S (*$\to$*) (*$\neg$*) UniquelyDecodable S from
+  fun hmem => absurd h (hc hmem)
+intro hmem
+unfold UniquelyDecodable
+push_neg   -- transferred: negation normalization
+exact (*$\langle$*)[[], []], [[], [], []], by simp [hmem],
+  by simp [hmem], by simp, by simp(*$\rangle$*)
+\end{lstlisting}
+
+\paragraph{Novelty.}  Moderate (with caveats).  The original
+1-line proof (\texttt{simpa using h [[]] [[], []]}) is shorter
+and more elegant.  The transferred proof's value is in revealing
+the structural parallel: both \texttt{push \_ $\in$ \_}
+(source) and \texttt{push\_neg} (target) are instances of
+\emph{normalization by inward pushing}---pushing an operator
+(membership, negation) past structural connectives to expose
+atomic propositions.
+
+%======================================================================
+\section{The \texttt{lift} Partial: Compiled Proofs but No Target
+  Reproof}\label{sec:lift_detail}
+%======================================================================
+
+For completeness, item~63's two compiled helper lemmas are:
+
+\begin{enumerate}
+\item \texttt{klDiv\_compProd\_eq\_add\_lift}: Given
+  $D_{\mathrm{KL}}(\mu \otimes \kappa \| \nu \otimes \eta) \neq \top$,
+  lifts both summands from $\mathbb{R}_{\geq 0}^{\infty}$ to
+  $\mathbb{R}_{\geq 0}$ and proves their sum equals the compound
+  divergence in~$\mathbb{R}_{\geq 0}$.  Trivial wrapper around
+  the existing chain rule.
+
+\item \texttt{rnDeriv\_compProd\_mul\_log\_eq\_mul\_add\_via\_lift}:
+  Alternative proof of a key helper lemma. Instead of casing on
+  \texttt{toReal = 0}, cases on whether each $\mathbb{R}_{\geq 0}^{\infty}$
+  Radon--Nikodym factor is~$\top$, then lifts to~$\mathbb{R}_{\geq 0}$ for
+  the finite case.  Genuinely different proof structure, but the
+  existing approach (3~lines shorter) is more direct.
+\end{enumerate}
+
+Neither reproves the target theorem
+\texttt{integrable\_llr\_compProd\_iff}, which operates entirely in
+$\mathbb{R}$-valued function space where \texttt{lift} is
+architecturally unnecessary.
+
+%======================================================================
+\section{Discussion}\label{sec:discussion}
+%======================================================================
+
+\subsection{Infrastructure proximity as a transfer amplifier}
+
+The 90\% success rate for Probability $\to$ Information Theory
+confirms the hypothesis that shared mathematical infrastructure
+amplifies transfer:
+
+\medskip
+{\small
+\begin{center}
+\begin{tabular}{@{}lcl@{}}
+\toprule
+Target area & Rate & Infrastructure overlap \\
+\midrule
+Information Theory & 90\% & Maximal (same MeasureTheory substrate) \\
+Model Theory & 50\% & None \\
+Dynamics & 40\% & Moderate (MeasureTheory, ergodic maps) \\
+Representation Theory & 40\% & Low \\
+Set Theory & 40\% & Low (ordinal arithmetic) \\
+Field Theory & 40\% & Low (algebraic) \\
+Condensed & 20\% & Minimal \\
+\bottomrule
+\end{tabular}
+\end{center}
+}
+
+\noindent The correlation is not monotonic (Model Theory at 50\%
+exceeds some closer areas), partly because Part~6's success rate
+was inflated by degenerate-attractor transfers.  But the extremes
+are clear: the closest target achieves the highest rate, and the
+most distant target (Condensed) achieves the lowest.
+
+\subsection{A taxonomy of absence types}
+
+Across items~60--69, four distinct reasons for a schema's absence
+from InformationTheory emerge:
+
+\begin{enumerate}
+\item \textbf{Idiom gap} (items~60, 61, 67, 68):
+  The target area has the same mathematical structures
+  (integral equalities, piecewise definitions) but uses different
+  tactic idioms (\texttt{congr} instead of \texttt{congr with};
+  \texttt{by\_cases} + named lemmas instead of \texttt{split\_ifs}).
+  Transfer introduces the missing idiom.  \emph{Genuine transfers.}
+
+\item \textbf{Successor-tactic replacement} (item~65):
+  The technique is present under a different name
+  (\texttt{fun\_prop} $\supset$ \texttt{measurability}).
+  Transfer succeeds mechanically but adds no insight.
+  \emph{Benign false positive.}
+
+\item \textbf{Type-API divergence} (item~63):
+  The target area's type conventions avoid the type mismatch that
+  the schema resolves.  Transfer produces compilable helpers but
+  cannot reprove the target theorem.
+  \emph{Structural incompatibility.}
+
+\item \textbf{Proof-style preference} (items~62, 64, 66, 69):
+  The target area uses alternative combinators (\texttt{$\langle;\rangle$},
+  inline \texttt{by}, implicit handling of vacuous cases) for the
+  same structural purpose.  Transfer succeeds but the result is a
+  notational variant.
+  \emph{Style gap, not technique gap.}
+\end{enumerate}
+
+\subsection{The convergence point versus the degenerate attractor}
+
+Parts~6 and~7 exhibit opposite manifestations of QAP convergence:
+
+\medskip
+{\small
+\begin{center}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+& Part~6 (ModelTheory) & Part~7 (InformationTheory) \\
+\midrule
+Convergence target & \texttt{instSubsingleton} &
+  \texttt{integral\_llr\_compProd\_eq\_add} \\
+Entity count & 3 & ${\sim}$30 \\
+QAP cause & Small-target normalization bias &
+  Genuine structural affinity \\
+Transfer quality & 2/6 degenerate & 5/5 genuine \\
+\bottomrule
+\end{tabular}
+\end{center}
+}
+
+\noindent The minimum-entity-count filter ($n_t \geq 10$) proposed
+in Part~6 would preserve all convergence-point transfers in Part~7
+while eliminating the degenerate attractor.
+
+\subsection{Cost}
+
+The full pipeline for this pair consumed:
+\begin{itemize}
+\item ${\sim}$5--15~minutes of GPU time per schema (MPS) for
+  analogy matching ($8 \times 240$ comparisons).
+\item ${\sim}$6~hours of AI reasoning across 10 semantic adaptation
+  sessions.
+\item ${\sim}$\$80--120 in API cost.
+\end{itemize}
+
+The lower matching cost (240 target entries vs.\ 1{,}079 for Model
+Theory) reflects InformationTheory's smaller size, while the high
+success rate reduced the number of failed-then-retried adaptation
+sessions.
+
+%======================================================================
+\section{Cumulative Results After Seven Pairs}\label{sec:cumulative}
+%======================================================================
+
+\begin{table}[ht]
+\centering\small
+\caption{Cumulative results across seven Yanasse pairs.}
+\label{tab:cumulative}
+\begin{tabular}{@{}lccccl@{}}
+\toprule
+Pair & Schemas & Successes & Rate & Proofs & Pool \\
+\midrule
+Prob $\to$ RepTheory (Part~1)
+  & 10 & 4 & 40\% & 4 & 672 \\
+Prob $\to$ SetTheory (Part~2)
+  & 10 & 4 & 40\% & 6 & 2{,}076 \\
+Prob $\to$ Condensed (Part~3)
+  & 10 & 2 & 20\% & 2 & 189 \\
+Prob $\to$ FieldTheory (Part~4)
+  & 10 & 4 & 40\% & 4 & 2{,}792 \\
+Prob $\to$ Dynamics (Part~5)
+  & 10 & 4 & 40\% & 4 & 495 \\
+Prob $\to$ ModelTheory (Part~6)
+  & 10 & 5 & 50\% & 5 & 1{,}079 \\
+Prob $\to$ InfoTheory (Part~7)
+  & 10 & 9 & 90\% & 9 & 240 \\
+\midrule
+\textbf{Total} & \textbf{70} & \textbf{32} & \textbf{46\%}
+  & \textbf{34} & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Across 70~schema transfer attempts on 7~target areas,
+32~schemas succeeded (46\%), producing 34~Lean-verified new proofs.
+The addition of Part~7 raises the cumulative success rate from
+38\% to 46\%.
+
+The number of distinct target theorems receiving new proofs is now
+at least~15, spanning:
+
+\begin{enumerate}
+\item \texttt{Coinvariants.le\_comap\_ker} (RepTheory, 2~proofs)
+\item \texttt{$\varepsilon$ToSingle$_0$\_comp\_eq}
+  (RepTheory, 2~proofs)
+\item \texttt{mul\_eq\_left\_iff} (SetTheory, 3~proofs)
+\item \texttt{omega0\_lt\_preOmega\_iff}
+  (SetTheory, 3~variants)
+\item \texttt{left\_triangle\_components}
+  (Condensed, 2~proofs)
+\item \texttt{sq\_add\_sq} (FieldTheory, 4~proofs)
+\item \texttt{MeasurePreserving.singularPart}
+  (Dynamics, 1~proof)
+\item \texttt{preErgodic\_of\_dense\_iUnion\_preimage\_one}
+  (Dynamics, 1~proof)
+\item \texttt{equiv\_iff} (ModelTheory, 1~proof)
+\item \texttt{equiv\_lift} (ModelTheory, 2~proofs)
+\item \texttt{instSubsingleton} (ModelTheory, 2~proofs)
+\item \texttt{integral\_llr\_compProd\_eq\_add}
+  (InfoTheory, 5~proofs)
+\item \texttt{klDiv\_eq\_lintegral\_klFun}
+  (InfoTheory, 1~proof)
+\item \texttt{klDiv\_compProd\_eq\_add}
+  (InfoTheory, 1~proof)
+\item \texttt{concatFn\_injective\_of\_uniquelyDecodable}
+  (InfoTheory, 2~proofs)
+\item \texttt{epsilon\_not\_mem} (InfoTheory, 1~proof)
+\end{enumerate}
+
+%======================================================================
+\section{Conclusion}\label{sec:conclusion}
+%======================================================================
+
+The Probability $\to$ Information Theory pair achieves a 90\%
+transfer success rate, producing 9~Lean-verified new proofs---the
+highest rate and highest proof count in the series.  The result
+confirms that shared mathematical infrastructure (both areas import
+and use the same \texttt{MeasureTheory} substrate) is the dominant
+factor in transfer success.
+
+Three findings distinguish this pair from the prior six:
+
+\begin{enumerate}
+\item \textbf{\texttt{congrm}'s first success.}  After failing in
+  all six prior target areas, pattern-matching congruence succeeds
+  because Information Theory is the first target with
+  integral-over-product-measure expressions whose outer structure
+  matches Probability's and whose inner bodies differ.  This
+  confirms that \texttt{congrm}'s applicability is gated by shared
+  \emph{expression shape}, not just shared vocabulary.
+
+\item \textbf{Convergence-point phenomenon.}  Five schemas
+  independently route to the same rich target theorem, each
+  producing a different proof articulation.  This is the positive
+  counterpart to Part~6's degenerate attractor: when the target
+  contains a theorem with deep structural affinity to the source
+  area's proof patterns, the QAP matcher correctly identifies it
+  as a focal point.
+
+\item \textbf{Taxonomy of absence.}  The ten items collectively
+  exhibit four distinct reasons for a schema's absence from a target
+  area---idiom gap, successor-tactic replacement, type-API
+  divergence, and proof-style preference---providing a diagnostic
+  framework for interpreting gap scores in future pairs.
+\end{enumerate}
+
+Across seven pairs (70~schema attempts, 34~Lean-verified proofs),
+the Yanasse pipeline has now demonstrated transfer success rates
+ranging from 20\% (Condensed Mathematics, minimal shared
+infrastructure) to 90\% (Information Theory, maximal shared
+infrastructure).  The most important result remains the cumulative
+evidence: a matching engine designed for chess cognition,
+operating on relational networks without domain knowledge,
+discovers structural correspondences between proof states across
+the full spectrum of mathematical distance---and those
+correspondences produce proofs that compile.
+
+\section*{Acknowledgments}
+
+Named after Horacio Hideki Yanasse.  The Deep Vision matching engine
+was originally developed for chess cognition research; its application
+to formal mathematics was enabled by the domain-independent design of
+\texttt{deep\_vision\_lib.py}.  All computations were performed on a
+MacBook Air (Apple M-series, 32\,GB unified memory) using PyTorch~2.8
+on the MPS backend.
+
+\begin{thebibliography}{99}
+
+\bibitem{yanasse_part1}
+A.~Linhares,
+``Yanasse: Finding new proofs from Deep Vision's analogies --- Part~1:
+Probability Theory $\to$ Representation Theory,''
+ARGO LABS Report for Distribution, April 2026.
+
+\bibitem{yanasse_part2}
+A.~Linhares,
+``Yanasse: Finding new proofs from Deep Vision's analogies --- Part~2:
+Probability Theory $\to$ Set Theory,''
+ARGO LABS Report for Distribution, April 2026.
+
+\bibitem{yanasse_part3}
+A.~Linhares,
+``Yanasse: Finding new proofs from Deep Vision's analogies --- Part~3:
+Probability Theory $\to$ Condensed Mathematics,''
+ARGO LABS Report for Distribution, April 2026.
+
+\bibitem{yanasse_part4}
+A.~Linhares,
+``Yanasse: Finding new proofs from Deep Vision's analogies --- Part~4:
+Probability Theory $\to$ Field Theory,''
+ARGO LABS Report for Distribution, April 2026.
+
+\bibitem{yanasse_part5}
+A.~Linhares,
+``Yanasse: Finding new proofs from Deep Vision's analogies --- Part~5:
+Probability Theory $\to$ Dynamics,''
+ARGO LABS Report for Distribution, April 2026.
+
+\bibitem{yanasse_part6}
+A.~Linhares,
+``Yanasse: Finding new proofs from Deep Vision's analogies --- Part~6:
+Probability Theory $\to$ Model Theory,''
+ARGO LABS Report for Distribution, April 2026.
+
+\bibitem{linhares2024deepvision}
+A.~Linhares,
+``Deep Vision,''
+ARGO LABS Internal Report, 2026.
+
+\bibitem{hofstadter_fluid_1995}
+D.~R.~Hofstadter and the Fluid Analogies Research Group, \emph{Fluid Concepts \& Creative Analogies: Computer Models of the Fundamental Mechanisms of Thought}. New York: Basic Books, 1995.
+
+\bibitem{hofstadter_go_1999}
+D.~R.~Hofstadter, \emph{G\"odel, Escher, Bach: An Eternal Golden Braid}, 20th anniversary ed. New York: Basic Books, 1999.
+
+\bibitem{hofstadter_surfaces_2013}
+D.~R.~Hofstadter and E.~Sander, \emph{Surfaces and Essences: Analogy as the Fuel and Fire of Thinking}. New York: Basic Books, 2013.
+
+\bibitem{linhares_active_2005}
+A.~Linhares, ``An active symbols theory of chess intuition,'' \emph{Minds and Machines}, vol.~15, pp.~131--151, 2005.
+
+\bibitem{linhares_understanding_2007}
+A.~Linhares and P.~Brum, ``Understanding our understanding of strategic scenarios: What role do chunks play?'' \emph{Cognitive Science}, vol.~31, no.~6, pp.~989--1007, 2007.
+
+\bibitem{linhares_questioning_2010}
+A.~Linhares and A.~E.~T.~A.~Freitas, ``Questioning Chase and Simon's (1973) `Perception in Chess','' \emph{New Ideas in Psychology}, vol.~28, no.~1, pp.~64--78, 2010.
+
+\bibitem{linhares_entanglement_2012}
+A.~Linhares, A.~E.~T.~A.~Freitas, A.~Mendes, and J.~S.~Silva, ``Entanglement of perception and reasoning in the combinatorial game of chess,'' \emph{Cognitive Systems Research}, vol.~13, no.~1, pp.~72--86, 2012.
+
+\bibitem{linhares_what_2013}
+A.~Linhares and D.~M.~Chada, ``What is the nature of the mind's pattern-recognition process?'' \emph{New Ideas in Psychology}, vol.~31, no.~2, pp.~108--121, 2013.
+
+\bibitem{linhares_emergence_2014}
+A.~Linhares, ``The emergence of choice: Decision-making and strategic thinking through analogies,'' \emph{Information Sciences}, vol.~259, pp.~36--56, 2014.
+
+\bibitem{linhares_deep_vision}
+A.~Linhares, ``Deep Vision: Seeing the essence of proofs through analogy,'' ARGO LABS Internal Report, 2026.
+
+\bibitem{linhares_wolstenholme_2026}
+A.~Linhares,
+``Deep Vision: A formal proof of Wolstenholme's theorem in Lean~4,''
+ARGO LABS Report for Distribution, 2026.
+
+\bibitem{linhares_sketch_2026}
+A.~Linhares,
+``A sketch of Deep Vision's study of mathematics,''
+ARGO LABS Report for Distribution, 2026.
+
+\bibitem{cover_thomas_2006}
+T.~M.~Cover and J.~A.~Thomas,
+\emph{Elements of Information Theory},
+2nd ed. Hoboken, NJ: Wiley-Interscience, 2006.
+
+\bibitem{csiszar_koerner_2011}
+I.~Csisz\'ar and J.~K\"orner,
+\emph{Information Theory: Coding Theorems for Discrete Memoryless
+Systems},
+2nd ed. Cambridge: Cambridge University Press, 2011.
+
+\end{thebibliography}
+
+%======================================================================
+% APPENDIX: Full Lean proofs
+%======================================================================
+\newpage
+\appendix
+
+\section{Lean Code: New Proofs}\label{app:lean}
+
+\subsection{Item 60: \texttt{integral\_llr\_compProd\_eq\_add} via
+  \texttt{congr with} (genuine)}
+
+\begin{lstlisting}
+import Mathlib
+
+open Real MeasureTheory Set ProbabilityTheory
+  InformationTheory
+open scoped ENNReal
+
+variable {X Y : Type*}
+  {mX : MeasurableSpace X}
+  {mY : MeasurableSpace Y}
+  {mu nu : Measure X}
+  {kappa eta : Kernel X Y}
+  [IsFiniteMeasure mu] [IsFiniteMeasure nu]
+  [IsMarkovKernel kappa] [IsMarkovKernel eta]
+
+theorem integral_llr_compProd_eq_add_congr_with
+    (h_ac : mu (*$\otimes_m$*) kappa (*$\ll$*)
+      nu (*$\otimes_m$*) eta)
+    (h_int : Integrable
+      (llr (mu (*$\otimes_m$*) kappa)
+        (nu (*$\otimes_m$*) eta))
+      (mu (*$\otimes_m$*) kappa)) :
+    (*$\int$*) p, llr (mu (*$\otimes_m$*) kappa)
+      (nu (*$\otimes_m$*) eta) p
+      (*$\partial$*)(mu (*$\otimes_m$*) kappa) =
+    (*$\int$*) a, llr mu nu a (*$\partial$*)mu +
+    (*$\int$*) p, llr (mu (*$\otimes_m$*) kappa)
+      (mu (*$\otimes_m$*) eta) p
+      (*$\partial$*)(mu (*$\otimes_m$*) kappa) := by
+  have (*$\langle$*)h_ac_mn, h_ac_kh(*$\rangle$*) :=
+    Measure.absolutelyContinuous_compProd_iff.mp h_ac
+  have (*$\langle$*)h_int_mn, h_int_kh(*$\rangle$*) :=
+    (integrable_llr_compProd_iff h_ac).mp h_int
+  have h_int1 : Integrable
+      (fun p => log (((*$\partial$*)mu/(*$\partial$*)nu)
+        p.1).toReal) (mu (*$\otimes_m$*) kappa) := by
+    rw [Measure.integrable_compProd_iff]
+    (*$\cdot$*) simp only [ne_eq, enorm_ne_top,
+        not_false_eq_true,
+        integrable_const_enorm,
+        Filter.eventually_true,
+        integral_const, probReal_univ,
+        smul_eq_mul, one_mul, true_and]
+      rwa [(*$\leftarrow$*) integrable_norm_iff
+        (by fun_prop)] at h_int_mn
+    (*$\cdot$*) exact StronglyMeasurable
+        .aestronglyMeasurable (by fun_prop)
+  calc (*$\int$*) p, llr (mu (*$\otimes_m$*) kappa)
+      (nu (*$\otimes_m$*) eta) p
+      (*$\partial$*)(mu (*$\otimes_m$*) kappa)
+  _ = (*$\int$*) p, (((*$\partial$*)(mu (*$\otimes_m$*) kappa)
+      /(*$\partial$*)(nu (*$\otimes_m$*) eta)) p).toReal *
+      log (((*$\partial$*)(mu (*$\otimes_m$*) kappa)
+      /(*$\partial$*)(nu (*$\otimes_m$*) eta)) p).toReal
+      (*$\partial$*)(nu (*$\otimes_m$*) eta) := by
+    rw [integral_rnDeriv_mul_log h_ac]
+  _ = (*$\int$*) p, (((*$\partial$*)(mu (*$\otimes_m$*) kappa)
+      /(*$\partial$*)(nu (*$\otimes_m$*) eta)) p).toReal *
+      (log (((*$\partial$*)mu/(*$\partial$*)nu) p.1).toReal +
+      log (((*$\partial$*)(mu (*$\otimes_m$*) kappa)
+      /(*$\partial$*)(mu (*$\otimes_m$*) eta)) p).toReal)
+      (*$\partial$*)(nu (*$\otimes_m$*) eta) :=
+    integral_congr_ae
+      (rnDeriv_compProd_mul_log_eq_mul_add
+        h_ac_kh)
+  _ = (*$\int$*) p, (log (((*$\partial$*)mu/(*$\partial$*)nu)
+      p.1).toReal +
+      log (((*$\partial$*)(mu (*$\otimes_m$*) kappa)
+      /(*$\partial$*)(mu (*$\otimes_m$*) eta)) p).toReal)
+      (*$\partial$*)(mu (*$\otimes_m$*) kappa) :=
+    integral_rnDeriv_smul h_ac
+  _ = (*$\int$*) p, log (((*$\partial$*)mu/(*$\partial$*)nu)
+      p.1).toReal
+      (*$\partial$*)(mu (*$\otimes_m$*) kappa) +
+      (*$\int$*) p, log (((*$\partial$*)(mu (*$\otimes_m$*) kappa)
+      /(*$\partial$*)(mu (*$\otimes_m$*) eta)) p).toReal
+      (*$\partial$*)(mu (*$\otimes_m$*) kappa) := by
+    rw [integral_add h_int1]
+    exact h_int_kh.ofReal
+  -- TRANSFERRED: congr with a
+  _ = (*$\int$*) a, llr mu nu a (*$\partial$*)mu +
+      (*$\int$*) p, llr (mu (*$\otimes_m$*) kappa)
+        (mu (*$\otimes_m$*) eta) p
+        (*$\partial$*)(mu (*$\otimes_m$*) kappa) := by
+    congr 1
+    rw [Measure.integral_compProd h_int1]
+    congr with a
+    simp [llr]
+\end{lstlisting}
+
+%----------------------------------------------------------------------
+\newpage
+\subsection{Item 61: \texttt{integral\_llr\_compProd\_eq\_add} via
+  \texttt{ext1} (genuine)}
+
+\begin{lstlisting}
+import Mathlib
+
+open Real MeasureTheory Set ProbabilityTheory
+  InformationTheory
+open scoped ENNReal
+
+variable {X Y : Type*}
+  {mX : MeasurableSpace X}
+  {mY : MeasurableSpace Y}
+  {mu nu : Measure X}
+  {kappa eta : Kernel X Y}
+  [IsFiniteMeasure mu] [IsFiniteMeasure nu]
+  [IsMarkovKernel kappa] [IsMarkovKernel eta]
+
+theorem integral_llr_compProd_eq_add_ext1
+    (h_ac : mu (*$\otimes_m$*) kappa (*$\ll$*)
+      nu (*$\otimes_m$*) eta)
+    (h_int : Integrable
+      (llr (mu (*$\otimes_m$*) kappa)
+        (nu (*$\otimes_m$*) eta))
+      (mu (*$\otimes_m$*) kappa)) :
+    (*$\int$*) p, llr (mu (*$\otimes_m$*) kappa)
+      (nu (*$\otimes_m$*) eta) p
+      (*$\partial$*)(mu (*$\otimes_m$*) kappa) =
+    (*$\int$*) a, llr mu nu a (*$\partial$*)mu +
+    (*$\int$*) p, llr (mu (*$\otimes_m$*) kappa)
+      (mu (*$\otimes_m$*) eta) p
+      (*$\partial$*)(mu (*$\otimes_m$*) kappa) := by
+  -- (same calc chain as Item 60 up to the
+  --  final step; elided for brevity)
+  have (*$\langle$*)h_ac_mn, h_ac_kh(*$\rangle$*) :=
+    Measure.absolutelyContinuous_compProd_iff
+      .mp h_ac
+  have (*$\langle$*)h_int_mn, h_int_kh(*$\rangle$*) :=
+    (integrable_llr_compProd_iff h_ac).mp h_int
+  have h_int1 : Integrable
+      (fun p => log (((*$\partial$*)mu/(*$\partial$*)nu)
+        p.1).toReal) (mu (*$\otimes_m$*) kappa) := by
+    rw [Measure.integrable_compProd_iff]
+    (*$\cdot$*) simp only [ne_eq, enorm_ne_top,
+        not_false_eq_true,
+        integrable_const_enorm,
+        Filter.eventually_true,
+        integral_const, probReal_univ,
+        smul_eq_mul, one_mul, true_and]
+      rwa [(*$\leftarrow$*) integrable_norm_iff
+        (by fun_prop)] at h_int_mn
+    (*$\cdot$*) exact StronglyMeasurable
+        .aestronglyMeasurable (by fun_prop)
+  calc (*$\int$*) p, llr (mu (*$\otimes_m$*) kappa)
+      (nu (*$\otimes_m$*) eta) p
+      (*$\partial$*)(mu (*$\otimes_m$*) kappa)
+  _ = (*$\int$*) p, (((*$\partial$*)(mu (*$\otimes_m$*) kappa)
+      /(*$\partial$*)(nu (*$\otimes_m$*) eta)) p).toReal *
+      log (((*$\partial$*)(mu (*$\otimes_m$*) kappa)
+      /(*$\partial$*)(nu (*$\otimes_m$*) eta)) p).toReal
+      (*$\partial$*)(nu (*$\otimes_m$*) eta) := by
+    rw [integral_rnDeriv_mul_log h_ac]
+  _ = (*$\int$*) p, (((*$\partial$*)(mu (*$\otimes_m$*) kappa)
+      /(*$\partial$*)(nu (*$\otimes_m$*) eta)) p).toReal *
+      (log (((*$\partial$*)mu/(*$\partial$*)nu) p.1).toReal +
+      log (((*$\partial$*)(mu (*$\otimes_m$*) kappa)
+      /(*$\partial$*)(mu (*$\otimes_m$*) eta)) p).toReal)
+      (*$\partial$*)(nu (*$\otimes_m$*) eta) :=
+    integral_congr_ae
+      (rnDeriv_compProd_mul_log_eq_mul_add
+        h_ac_kh)
+  _ = (*$\int$*) p, (log (((*$\partial$*)mu/(*$\partial$*)nu)
+      p.1).toReal +
+      log (((*$\partial$*)(mu (*$\otimes_m$*) kappa)
+      /(*$\partial$*)(mu (*$\otimes_m$*) eta)) p).toReal)
+      (*$\partial$*)(mu (*$\otimes_m$*) kappa) :=
+    integral_rnDeriv_smul h_ac
+  _ = (*$\int$*) p, log (((*$\partial$*)mu/(*$\partial$*)nu)
+      p.1).toReal
+      (*$\partial$*)(mu (*$\otimes_m$*) kappa) +
+      (*$\int$*) p, log (((*$\partial$*)(mu (*$\otimes_m$*) kappa)
+      /(*$\partial$*)(mu (*$\otimes_m$*) eta)) p).toReal
+      (*$\partial$*)(mu (*$\otimes_m$*) kappa) := by
+    rw [integral_add h_int1]
+    exact h_int_kh.ofReal
+  -- TRANSFERRED: ext1 a
+  _ = (*$\int$*) a, llr mu nu a (*$\partial$*)mu +
+      (*$\int$*) p, llr (mu (*$\otimes_m$*) kappa)
+        (mu (*$\otimes_m$*) eta) p
+        (*$\partial$*)(mu (*$\otimes_m$*) kappa) := by
+    congr 1
+    rw [Measure.integral_compProd h_int1]
+    have h_eq : (fun a => (*$\int$*) y,
+        log (((*$\partial$*)mu/(*$\partial$*)nu)
+          a).toReal (*$\partial$*)(kappa a))
+      = fun a => llr mu nu a := by
+      ext1 a    -- transferred schema
+      simp [llr]
+    rw [h_eq]
+\end{lstlisting}
+
+%----------------------------------------------------------------------
+\newpage
+\subsection{Item 62: \texttt{klDiv\_eq\_lintegral\_klFun} via
+  \texttt{all\_goals} (side-goal dispatch)}
+
+\begin{lstlisting}
+import Mathlib
+
+open Real MeasureTheory Set InformationTheory
+open scoped ENNReal NNReal
+
+variable {(*$\alpha$*) : Type*}
+  {m(*$\alpha$*) : MeasurableSpace (*$\alpha$*)}
+  {(*$\mu$*) (*$\nu$*) : Measure (*$\alpha$*)}
+  [IsFiniteMeasure (*$\mu$*)] [IsFiniteMeasure (*$\nu$*)]
+
+open Classical in
+theorem klDiv_eq_lintegral_klFun_via_all_goals :
+    klDiv (*$\mu$*) (*$\nu$*) =
+    if (*$\mu$*) (*$\ll$*) (*$\nu$*) then
+      (*$\int^-$*) x, ENNReal.ofReal
+        (klFun ((*$\mu$*).rnDeriv (*$\nu$*) x).toReal) (*$\partial$*)(*$\nu$*)
+    else (*$\infty$*) := by
+  rw [klDiv_eq_integral_klFun]
+  by_cases h(*$\mu\nu$*) : (*$\mu$*) (*$\ll$*) (*$\nu$*)
+  swap
+  (*$\cdot$*) simp [h(*$\mu\nu$*)]
+  have hm : AEStronglyMeasurable
+      (fun x (*$\mapsto$*) klFun
+        ((*$\mu$*).rnDeriv (*$\nu$*) x).toReal) (*$\nu$*) :=
+    Measurable.aestronglyMeasurable (by fun_prop)
+  have hnn : 0 (*$\leq^{ae}$*)[(*$\nu$*)]
+      fun x (*$\mapsto$*) klFun
+        ((*$\mu$*).rnDeriv (*$\nu$*) x).toReal :=
+    ae_of_all _ fun _ (*$\mapsto$*)
+      klFun_nonneg ENNReal.toReal_nonneg
+  -- TRANSFERRED: all_goals for side-goal dispatch
+  have h_iff :
+      ((*$\int^-$*) x, ENNReal.ofReal
+        (klFun ((*$\mu$*).rnDeriv (*$\nu$*) x).toReal)
+        (*$\partial$*)(*$\nu$*)) (*$\neq$*) (*$\top$*) (*$\leftrightarrow$*)
+      Integrable (fun x (*$\mapsto$*)
+        klFun ((*$\mu$*).rnDeriv (*$\nu$*) x).toReal) (*$\nu$*) := by
+    refine lintegral_ofReal_ne_top_iff_integrable
+      ?_ ?_
+    all_goals assumption
+  by_cases h_int : Integrable (llr (*$\mu$*) (*$\nu$*)) (*$\mu$*)
+  (*$\cdot$*) simp only [h(*$\mu\nu$*), h_int, and_self,
+      (*$\downarrow$*)reduceIte]
+    refine ofReal_integral_eq_lintegral_ofReal
+      ?_ ?_
+    all_goals first
+      | exact (integrable_klFun_rnDeriv_iff
+          h(*$\mu\nu$*)).mpr h_int
+      | exact hnn
+  (*$\cdot$*) rw [(*$\leftarrow$*) not_iff_not, ne_eq,
+      Decidable.not_not] at h_iff
+    symm
+    simp [h(*$\mu\nu$*), h_int,
+      h_iff, integrable_klFun_rnDeriv_iff h(*$\mu\nu$*)]
+\end{lstlisting}
+
+%----------------------------------------------------------------------
+\newpage
+\subsection{Item 64: \texttt{concatFn\_injective} via
+  \texttt{any\_goals simp} (structural)}
+
+\begin{lstlisting}
+import Mathlib.InformationTheory
+  .Coding.KraftMcMillan
+
+open InformationTheory
+
+private lemma concatFn_injective_reproof
+    {S : Finset (List (*$\alpha$*))}
+    (h : UniquelyDecodable (S : Set (List (*$\alpha$*))))
+    (r : (*$\mathbb{N}$*)) :
+    Function.Injective
+      (concatFn (S := S) (r := r)) := by
+  intro w1 w2 hflat
+  funext i
+  have key : List.ofFn (fun i => (w1 i).val)
+    = List.ofFn (fun i => (w2 i).val) := by
+    apply h
+    any_goals simp   -- batch-close memberships
+    exact hflat
+  exact Subtype.ext
+    (congrArg (fun f => f i)
+      (List.ofFn_injective key))
+\end{lstlisting}
+
+%----------------------------------------------------------------------
+\newpage
+\subsection{Item 65: \texttt{integral\_llr\_compProd\_eq\_add}
+  and \texttt{klDiv\_compProd\_left} via \texttt{measurability}
+  (horizontal automation)}
+
+\begin{lstlisting}
+import Mathlib.InformationTheory
+  .KullbackLeibler.ChainRule
+
+open Real MeasureTheory Set ProbabilityTheory
+  InformationTheory
+open scoped ENNReal
+
+variable {X Y : Type*}
+  {mX : MeasurableSpace X}
+  {mY : MeasurableSpace Y}
+  {(*$\mu$*) (*$\nu$*) : Measure X}
+  {(*$\kappa$*) (*$\eta$*) : Kernel X Y}
+  [IsFiniteMeasure (*$\mu$*)] [IsFiniteMeasure (*$\nu$*)]
+  [IsMarkovKernel (*$\kappa$*)] [IsMarkovKernel (*$\eta$*)]
+
+-- Reproof 1: measurability replaces fun_prop
+-- in the chain rule proof
+lemma integral_llr_compProd_eq_add_measurability
+    (h_ac : (*$\mu$*) (*$\otimes_m$*) (*$\kappa$*) (*$\ll$*) (*$\nu$*) (*$\otimes_m$*) (*$\eta$*))
+    (h_int : Integrable
+      (llr ((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*)) ((*$\nu$*) (*$\otimes_m$*) (*$\eta$*)))
+      ((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*))) :
+    (*$\int$*) p, llr ((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*))
+      ((*$\nu$*) (*$\otimes_m$*) (*$\eta$*)) p
+      (*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*)) =
+    (*$\int$*) a, llr (*$\mu$*) (*$\nu$*) a (*$\partial$*)(*$\mu$*) +
+    (*$\int$*) p, llr ((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*))
+      ((*$\mu$*) (*$\otimes_m$*) (*$\eta$*)) p
+      (*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*)) := by
+  have (*$\langle$*)h_ac_mn, h_ac_kh(*$\rangle$*) :=
+    Measure.absolutelyContinuous_compProd_iff
+      .mp h_ac
+  have (*$\langle$*)h_int_mn, h_int_kh(*$\rangle$*) :=
+    (integrable_llr_compProd_iff h_ac).mp h_int
+  -- TRANSFERRED: measurability replaces fun_prop
+  have h_int1 : Integrable
+      (fun p (*$\mapsto$*) log (((*$\partial$*)(*$\mu$*)/(*$\partial$*)(*$\nu$*))
+        p.1).toReal) ((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*)) := by
+    rw [Measure.integrable_compProd_iff]
+    (*$\cdot$*) simp only [ne_eq, enorm_ne_top,
+        not_false_eq_true,
+        integrable_const_enorm,
+        Filter.eventually_true,
+        integral_const, probReal_univ,
+        smul_eq_mul, one_mul, true_and]
+      rwa [(*$\leftarrow$*) integrable_norm_iff
+        (by measurability)] at h_int_mn
+    (*$\cdot$*) exact StronglyMeasurable
+        .aestronglyMeasurable
+          (by measurability)
+  calc (*$\int$*) p, llr ((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*))
+      ((*$\nu$*) (*$\otimes_m$*) (*$\eta$*)) p
+      (*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*))
+  _ = (*$\int$*) p, (((*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*))
+      /(*$\partial$*)((*$\nu$*) (*$\otimes_m$*) (*$\eta$*))) p).toReal *
+      log (((*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*))
+      /(*$\partial$*)((*$\nu$*) (*$\otimes_m$*) (*$\eta$*))) p).toReal
+      (*$\partial$*)((*$\nu$*) (*$\otimes_m$*) (*$\eta$*)) := by
+    rw [integral_rnDeriv_mul_log h_ac]
+  _ = (*$\int$*) p, (((*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*))
+      /(*$\partial$*)((*$\nu$*) (*$\otimes_m$*) (*$\eta$*))) p).toReal *
+      (log (((*$\partial$*)(*$\mu$*)/(*$\partial$*)(*$\nu$*)) p.1).toReal +
+      log (((*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*))
+      /(*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\eta$*))) p).toReal)
+      (*$\partial$*)((*$\nu$*) (*$\otimes_m$*) (*$\eta$*)) :=
+    integral_congr_ae
+      (rnDeriv_compProd_mul_log_eq_mul_add
+        h_ac_kh)
+  _ = (*$\int$*) p,
+      (log (((*$\partial$*)(*$\mu$*)/(*$\partial$*)(*$\nu$*)) p.1).toReal +
+      log (((*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*))
+      /(*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\eta$*))) p).toReal)
+      (*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*)) :=
+    integral_rnDeriv_smul h_ac
+  _ = (*$\int$*) p, log (((*$\partial$*)(*$\mu$*)/(*$\partial$*)(*$\nu$*))
+      p.1).toReal
+      (*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*)) +
+      (*$\int$*) p, log (((*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*))
+      /(*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\eta$*))) p).toReal
+      (*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*)) := by
+    rw [integral_add h_int1]
+    exact h_int_kh.ofReal
+  _ = (*$\int$*) a, llr (*$\mu$*) (*$\nu$*) a (*$\partial$*)(*$\mu$*) +
+      (*$\int$*) p, llr ((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*))
+        ((*$\mu$*) (*$\otimes_m$*) (*$\eta$*)) p
+        (*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*)) := by
+    congr
+    rw [Measure.integral_compProd h_int1]
+    simp [llr]
+
+-- Reproof 2: klDiv_compProd_left
+@[simp]
+lemma klDiv_compProd_left_measurability :
+    klDiv ((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*)) ((*$\nu$*) (*$\otimes_m$*) (*$\kappa$*))
+    = klDiv (*$\mu$*) (*$\nu$*) := by
+  by_cases h_ac :
+      (*$\mu$*) (*$\otimes_m$*) (*$\kappa$*) (*$\ll$*) (*$\nu$*) (*$\otimes_m$*) (*$\kappa$*)
+  swap
+  (*$\cdot$*) rw [klDiv_of_not_ac h_ac, klDiv_of_not_ac]
+    rwa [Measure
+      .absolutelyContinuous_compProd_left_iff]
+      at h_ac
+  rw [klDiv_eq_lintegral_klFun_of_ac h_ac,
+    klDiv_eq_lintegral_klFun_of_ac
+      (Measure
+        .absolutelyContinuous_compProd_left_iff
+        .mp h_ac)]
+  rw [Measure
+    .absolutelyContinuous_compProd_left_iff]
+    at h_ac
+  calc (*$\int^-$*) p,
+      ENNReal.ofReal (klFun
+        (((*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*))
+        /(*$\partial$*)((*$\nu$*) (*$\otimes_m$*) (*$\kappa$*))) p).toReal)
+      (*$\partial$*)((*$\nu$*) (*$\otimes_m$*) (*$\kappa$*))
+  _ = (*$\int^-$*) p, ENNReal.ofReal (klFun
+      (((*$\partial$*)(*$\mu$*)/(*$\partial$*)(*$\nu$*)) p.1).toReal)
+      (*$\partial$*)((*$\nu$*) (*$\otimes_m$*) (*$\kappa$*)) := by
+    refine lintegral_congr_ae ?_
+    filter_upwards
+      [rnDeriv_measure_compProd_left (*$\mu$*) (*$\nu$*) (*$\kappa$*)]
+      with p hp using by simp_rw [hp]
+  -- TRANSFERRED: measurability replaces fun_prop
+  _ = (*$\int^-$*) x, ENNReal.ofReal (klFun
+      (((*$\partial$*)(*$\mu$*)/(*$\partial$*)(*$\nu$*)) x).toReal) (*$\partial$*)(*$\nu$*) := by
+    rw [Measure.lintegral_compProd
+      (by measurability)]
+    simp
+\end{lstlisting}
+
+%----------------------------------------------------------------------
+\newpage
+\subsection{Item 66: \texttt{concatFn\_injective} via
+  \texttt{by\_cases} (vacuity guard)}
+
+\begin{lstlisting}
+import Mathlib
+import Mathlib.InformationTheory
+  .Coding.KraftMcMillan
+import Mathlib.InformationTheory
+  .Coding.UniquelyDecodable
+
+open InformationTheory
+
+variable {(*$\alpha$*) : Type*}
+
+private def myConcatFn
+    {S : Finset (List (*$\alpha$*))} {r : (*$\mathbb{N}$*)}
+    (w : Fin r (*$\to$*) S) : List (*$\alpha$*) :=
+  (List.ofFn (fun i => (w i).val)).flatten
+
+private lemma myConcatFn_injective_bycases
+    {S : Finset (List (*$\alpha$*))}
+    (h : UniquelyDecodable
+      (S : Set (List (*$\alpha$*))))
+    (r : (*$\mathbb{N}$*)) :
+    Function.Injective
+      (myConcatFn (S := S) (r := r)) := by
+  -- TRANSFERRED: by_cases vacuity guard
+  by_cases hr : r = 0
+  -- r = 0: domain Fin 0 is subsingleton
+  (*$\cdot$*) subst hr
+    intro w1 w2 _
+    funext i
+    exact i.elim0
+  -- r > 0: unique decodability
+  (*$\cdot$*) intro w1 w2 hflat
+    funext i
+    have := List.ofFn_injective
+      (h _ _
+        (by simp [myConcatFn])
+        (by simp [myConcatFn]) hflat)
+    exact Subtype.ext
+      (congrArg (fun f => f i) this)
+\end{lstlisting}
+
+%----------------------------------------------------------------------
+\newpage
+\subsection{Item 67: \texttt{integral\_llr\_compProd\_eq\_add} via
+  \texttt{congrm} (first success after six failures)}
+
+\begin{lstlisting}
+import Mathlib
+
+open Real MeasureTheory Set ProbabilityTheory
+  InformationTheory
+open scoped ENNReal
+
+variable {X Y : Type*}
+  {mX : MeasurableSpace X}
+  {mY : MeasurableSpace Y}
+  {(*$\mu$*) (*$\nu$*) : Measure X}
+  {(*$\kappa$*) (*$\eta$*) : Kernel X Y}
+  [IsFiniteMeasure (*$\mu$*)] [IsFiniteMeasure (*$\nu$*)]
+  [IsMarkovKernel (*$\kappa$*)] [IsMarkovKernel (*$\eta$*)]
+
+theorem integral_llr_compProd_eq_add_congrm
+    (h_ac : (*$\mu$*) (*$\otimes_m$*) (*$\kappa$*) (*$\ll$*) (*$\nu$*) (*$\otimes_m$*) (*$\eta$*))
+    (h_int : Integrable
+      (llr ((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*)) ((*$\nu$*) (*$\otimes_m$*) (*$\eta$*)))
+      ((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*))) :
+    (*$\int$*) p, llr ((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*))
+      ((*$\nu$*) (*$\otimes_m$*) (*$\eta$*)) p
+      (*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*)) =
+    (*$\int$*) a, llr (*$\mu$*) (*$\nu$*) a (*$\partial$*)(*$\mu$*) +
+    (*$\int$*) p, llr ((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*))
+      ((*$\mu$*) (*$\otimes_m$*) (*$\eta$*)) p
+      (*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*)) := by
+  have (*$\langle$*)h_ac_mn, h_ac_kh(*$\rangle$*) :=
+    Measure.absolutelyContinuous_compProd_iff
+      .mp h_ac
+  have (*$\langle$*)h_int_mn, h_int_kh(*$\rangle$*) :=
+    (integrable_llr_compProd_iff h_ac).mp h_int
+  have h_int1 : Integrable
+      (fun p => log (((*$\partial$*)(*$\mu$*)/(*$\partial$*)(*$\nu$*))
+        p.1).toReal) ((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*)) := by
+    rw [Measure.integrable_compProd_iff]
+    (*$\cdot$*) simp only [ne_eq, enorm_ne_top,
+        not_false_eq_true,
+        integrable_const_enorm,
+        Filter.eventually_true,
+        integral_const, probReal_univ,
+        smul_eq_mul, one_mul, true_and]
+      rwa [(*$\leftarrow$*) integrable_norm_iff
+        (by fun_prop)] at h_int_mn
+    (*$\cdot$*) exact StronglyMeasurable
+        .aestronglyMeasurable (by fun_prop)
+  calc (*$\int$*) p, llr ((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*))
+      ((*$\nu$*) (*$\otimes_m$*) (*$\eta$*)) p
+      (*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*))
+  _ = (*$\int$*) p, (((*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*))
+      /(*$\partial$*)((*$\nu$*) (*$\otimes_m$*) (*$\eta$*))) p).toReal *
+      log (((*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*))
+      /(*$\partial$*)((*$\nu$*) (*$\otimes_m$*) (*$\eta$*))) p).toReal
+      (*$\partial$*)((*$\nu$*) (*$\otimes_m$*) (*$\eta$*)) := by
+    rw [integral_rnDeriv_mul_log h_ac]
+  _ = (*$\int$*) p, (((*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*))
+      /(*$\partial$*)((*$\nu$*) (*$\otimes_m$*) (*$\eta$*))) p).toReal *
+      (log (((*$\partial$*)(*$\mu$*)/(*$\partial$*)(*$\nu$*)) p.1).toReal +
+      log (((*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*))
+      /(*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\eta$*))) p).toReal)
+      (*$\partial$*)((*$\nu$*) (*$\otimes_m$*) (*$\eta$*)) :=
+    integral_congr_ae
+      (rnDeriv_compProd_mul_log_eq_mul_add
+        h_ac_kh)
+  _ = (*$\int$*) p,
+      (log (((*$\partial$*)(*$\mu$*)/(*$\partial$*)(*$\nu$*)) p.1).toReal +
+      log (((*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*))
+      /(*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\eta$*))) p).toReal)
+      (*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*)) :=
+    integral_rnDeriv_smul h_ac
+  _ = (*$\int$*) p, log (((*$\partial$*)(*$\mu$*)/(*$\partial$*)(*$\nu$*))
+      p.1).toReal
+      (*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*)) +
+      (*$\int$*) p, log (((*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*))
+      /(*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\eta$*))) p).toReal
+      (*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*)) := by
+    rw [integral_add h_int1]
+    exact h_int_kh.ofReal
+  -- TRANSFERRED: congrm (two-level drill)
+  _ = (*$\int$*) a, llr (*$\mu$*) (*$\nu$*) a (*$\partial$*)(*$\mu$*) +
+      (*$\int$*) p, llr ((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*))
+        ((*$\mu$*) (*$\otimes_m$*) (*$\eta$*)) p
+        (*$\partial$*)((*$\mu$*) (*$\otimes_m$*) (*$\kappa$*)) := by
+    congrm ?_ + _          -- Level 1: split addition
+    rw [Measure.integral_compProd h_int1]
+    congrm (*$\int$*) a, ?_ (*$\partial$*)_  -- Level 2: drill
+    simp [llr]
+\end{lstlisting}
+
+%----------------------------------------------------------------------
+\newpage
+\subsection{Item 68: \texttt{klDiv\_compProd\_eq\_add} via
+  \texttt{split\_ifs} (genuine)}
+
+\begin{lstlisting}
+import Mathlib.InformationTheory
+  .KullbackLeibler.ChainRule
+
+open Real MeasureTheory Set ProbabilityTheory
+  InformationTheory
+open scoped ENNReal
+
+variable {X Y : Type*}
+  {mX : MeasurableSpace X}
+  {mY : MeasurableSpace Y}
+  {mu nu : Measure X}
+  {kappa eta : Kernel X Y}
+  [IsFiniteMeasure mu] [IsFiniteMeasure nu]
+  [IsMarkovKernel kappa] [IsMarkovKernel eta]
+
+theorem klDiv_compProd_eq_add_split_ifs :
+    klDiv (mu (*$\otimes_m$*) kappa) (nu (*$\otimes_m$*) eta)
+    = klDiv mu nu +
+      klDiv (mu (*$\otimes_m$*) kappa)
+        (mu (*$\otimes_m$*) eta) := by
+  rw [klDiv_def, klDiv_def, klDiv_def]
+  split_ifs with h1 h2 h3 h4 h5 h6 h7
+  -- Case 1: all conditions hold
+  (*$\cdot$*) rw [(*$\leftarrow$*) ENNReal.ofReal_add
+      (integral_llr_add_sub_measure_univ_nonneg
+        h2.1 h2.2)
+      (integral_llr_add_sub_measure_univ_nonneg
+        h3.1 h3.2)]
+    congr 1
+    have := integral_llr_compProd_eq_add
+      h1.1 h1.2
+    simp only [measureReal_def,
+      Measure.compProd_apply_univ]
+    linarith
+  -- Cases 2-4: contradictory
+  (*$\cdot$*) exfalso; apply h3; exact (*$\langle$*)
+    (Measure.absolutelyContinuous_compProd_iff
+      .mp h1.1).2,
+    ((integrable_llr_compProd_iff h1.1)
+      .mp h1.2).2(*$\rangle$*)
+  (*$\cdot$*) exfalso; apply h2; exact (*$\langle$*)
+    (Measure.absolutelyContinuous_compProd_iff
+      .mp h1.1).1,
+    integrable_llr_of_integrable_llr_compProd
+      h1.1 h1.2(*$\rangle$*)
+  (*$\cdot$*) exfalso; apply h2; exact (*$\langle$*)
+    (Measure.absolutelyContinuous_compProd_iff
+      .mp h1.1).1,
+    integrable_llr_of_integrable_llr_compProd
+      h1.1 h1.2(*$\rangle$*)
+  -- Case 5: contradictory
+  (*$\cdot$*) exfalso; exact h1
+    (*$\langle$*)Measure.absolutelyContinuous_compProd_iff
+      .mpr (*$\langle$*)h5.1, h6.1(*$\rangle$*),
+    (integrable_llr_compProd_iff
+      (Measure.absolutelyContinuous_compProd_iff
+        .mpr (*$\langle$*)h5.1, h6.1(*$\rangle$*)))
+      .mpr (*$\langle$*)h5.2, h6.2(*$\rangle$*)(*$\rangle$*)
+  -- Cases 6-8: infinity arithmetic
+  (*$\cdot$*) simp
+  (*$\cdot$*) simp
+  (*$\cdot$*) simp
+\end{lstlisting}
+
+%----------------------------------------------------------------------
+\newpage
+\subsection{Item 69: \texttt{epsilon\_not\_mem} via
+  \texttt{push\_neg} (structural)}
+
+\begin{lstlisting}
+import Mathlib
+
+open InformationTheory
+
+variable {(*$\alpha$*) : Type*} {S : Set (List (*$\alpha$*))}
+
+theorem epsilon_not_mem_reproof
+    (h : UniquelyDecodable S) :
+    [] (*$\notin$*) S := by
+  suffices hc : [] (*$\in$*) S (*$\to$*)
+      (*$\neg$*) UniquelyDecodable S from
+    fun hmem => absurd h (hc hmem)
+  intro hmem
+  unfold UniquelyDecodable
+  push_neg   -- transferred: negation normalization
+  exact (*$\langle$*)[[], []], [[], [], []],
+    by simp [hmem], by simp [hmem],
+    by simp, by simp(*$\rangle$*)
+\end{lstlisting}
+
+\end{document}
